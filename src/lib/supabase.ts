@@ -27,6 +27,9 @@ export interface Order {
   customer_name: string;
   customer_email: string;
   total_price: number;
+  payment_method: string;
+  payment_status: string;
+  payment_id: string | null;
   created_at: string;
 }
 

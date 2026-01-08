@@ -10,6 +10,7 @@ export default function OwnerDashboard({ onLogout }: OwnerDashboardProps) {
   const [orders, setOrders] = useState<OrderWithItems[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState<OrderWithItems | null>(null);
+  const [updatingPayment, setUpdatingPayment] = useState(false);
 
   useEffect(() => {
     loadOrders();
@@ -69,6 +70,36 @@ export default function OwnerDashboard({ onLogout }: OwnerDashboardProps) {
       hour: '2-digit',
       minute: '2-digit',
     });
+  };
+
+  // Mark order payment as PAID - updates status from PENDING to PAID
+  const handleMarkAsPaid = async (orderId: string) => {
+    setUpdatingPayment(true);
+    try {
+      const { error } = await supabase
+        .from('orders')
+        .update({ payment_status: 'PAID' })
+        .eq('id', orderId);
+
+      if (error) throw error;
+
+      // Update local state
+      setOrders((prevOrders) =>
+        prevOrders.map((order) =>
+          order.id === orderId ? { ...order, payment_status: 'PAID' } : order
+        )
+      );
+
+      // Update selected order if it's currently displayed
+      if (selectedOrder && selectedOrder.id === orderId) {
+        setSelectedOrder({ ...selectedOrder, payment_status: 'PAID' });
+      }
+    } catch (error) {
+      console.error('Error marking payment as paid:', error);
+      alert('Failed to update payment status');
+    } finally {
+      setUpdatingPayment(false);
+    }
   };
 
   if (loading) {
@@ -168,6 +199,9 @@ export default function OwnerDashboard({ onLogout }: OwnerDashboardProps) {
                       Total
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">
+                      Payment Status
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">
                       Date & Time
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">
@@ -195,6 +229,18 @@ export default function OwnerDashboard({ onLogout }: OwnerDashboardProps) {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-green-600">
                         ${parseFloat(order.total_price.toString()).toFixed(2)}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm">
+                        <span
+                          className="px-3 py-1 rounded-full text-xs font-bold"
+                          style={{
+                            backgroundColor:
+                              order.payment_status === 'PAID' ? '#dcfce7' : '#fed7aa',
+                            color: order.payment_status === 'PAID' ? '#166534' : '#92400e',
+                          }}
+                        >
+                          {order.payment_status}
+                        </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                         <div className="flex items-center gap-2">
@@ -235,7 +281,7 @@ export default function OwnerDashboard({ onLogout }: OwnerDashboardProps) {
             </div>
 
             <div className="flex-1 overflow-y-auto p-6">
-              <div className="mb-6">
+              <div className="mb-6 pb-6 border-b">
                 <h3 className="text-lg font-semibold text-gray-800 mb-3">Customer Information</h3>
                 <div className="bg-slate-50 rounded-lg p-4 space-y-2">
                   <p className="text-sm">
@@ -250,6 +296,34 @@ export default function OwnerDashboard({ onLogout }: OwnerDashboardProps) {
                     <span className="font-medium text-gray-700">Order Date:</span>{' '}
                     <span className="text-gray-900">{formatDate(selectedOrder.created_at)}</span>
                   </p>
+                </div>
+              </div>
+
+              <div className="mb-6 pb-6 border-b">
+                <h3 className="text-lg font-semibold text-gray-800 mb-3">Payment Information</h3>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="bg-blue-50 rounded-lg p-4">
+                    <p className="text-xs text-gray-600 mb-1">Payment Method</p>
+                    <p className="text-lg font-semibold text-gray-900">{selectedOrder.payment_method}</p>
+                  </div>
+                  <div className="bg-blue-50 rounded-lg p-4">
+                    <p className="text-xs text-gray-600 mb-1">Payment ID</p>
+                    <p className="text-sm font-mono text-gray-900 break-all">{selectedOrder.payment_id}</p>
+                  </div>
+                  <div className="bg-blue-50 rounded-lg p-4 col-span-2">
+                    <p className="text-xs text-gray-600 mb-1">Payment Status</p>
+                    <span
+                      className="inline-block px-3 py-1 rounded-full text-xs font-bold"
+                      style={{
+                        backgroundColor:
+                          selectedOrder.payment_status === 'PAID' ? '#dcfce7' : '#fed7aa',
+                        color:
+                          selectedOrder.payment_status === 'PAID' ? '#166534' : '#92400e',
+                      }}
+                    >
+                      {selectedOrder.payment_status}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -273,13 +347,30 @@ export default function OwnerDashboard({ onLogout }: OwnerDashboardProps) {
               </div>
             </div>
 
-            <div className="p-6 border-t bg-gray-50">
-              <div className="flex items-center justify-between">
+            <div className="p-6 border-t bg-gray-50 space-y-3">
+              <div className="flex items-center justify-between mb-4">
                 <span className="text-xl font-bold text-gray-800">Total:</span>
                 <span className="text-2xl font-bold text-green-600">
                   ${parseFloat(selectedOrder.total_price.toString()).toFixed(2)}
                 </span>
               </div>
+
+              {selectedOrder.payment_status === 'PENDING' && (
+                <button
+                  onClick={() => handleMarkAsPaid(selectedOrder.id)}
+                  disabled={updatingPayment}
+                  className="w-full bg-amber-500 text-white py-2 px-4 rounded-lg font-semibold hover:bg-amber-600 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {updatingPayment ? 'Updating...' : 'Mark as Paid'}
+                </button>
+              )}
+
+              <button
+                onClick={() => setSelectedOrder(null)}
+                className="w-full bg-gray-300 text-gray-800 py-2 px-4 rounded-lg font-semibold hover:bg-gray-400 transition"
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>

@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { ShoppingBag, LogOut, ShoppingCart } from 'lucide-react';
-import { supabase, Product } from '../lib/supabase';
+import { supabase, Product, OrderWithItems } from '../lib/supabase';
 import ProductCard from './ProductCard';
+import PaymentPage from './PaymentPage';
+import ReceiptPage from './ReceiptPage';
 
 interface CustomerShopProps {
   customer: { id: string; name: string; email: string };
@@ -20,6 +22,9 @@ export default function CustomerShop({ customer, onLogout }: CustomerShopProps) 
   const [loading, setLoading] = useState(true);
   const [showCart, setShowCart] = useState(false);
   const [ordering, setOrdering] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
+  const [currentOrder, setCurrentOrder] = useState<OrderWithItems | null>(null);
+  const [showReceipt, setShowReceipt] = useState(false);
 
   const categories = ['All', 'Pastry', 'Cake', 'Beverage', 'Donut'];
 
@@ -69,6 +74,7 @@ export default function CustomerShop({ customer, onLogout }: CustomerShopProps) 
     return cart.reduce((total, item) => total + item.quantity, 0);
   };
 
+  // Step 1: Create temporary order and proceed to payment
   const handleCheckout = async () => {
     if (cart.length === 0) {
       alert('Your cart is empty!');
@@ -80,6 +86,8 @@ export default function CustomerShop({ customer, onLogout }: CustomerShopProps) 
     try {
       const totalPrice = getTotalPrice();
 
+      // Create order with payment fields set to default values
+      // These will be updated after payment is completed
       const { data: orderData, error: orderError } = await supabase
         .from('orders')
         .insert([
@@ -88,6 +96,9 @@ export default function CustomerShop({ customer, onLogout }: CustomerShopProps) 
             customer_name: customer.name,
             customer_email: customer.email,
             total_price: totalPrice,
+            payment_method: 'Pending',
+            payment_status: 'PENDING',
+            payment_id: null,
           },
         ])
         .select()
@@ -111,8 +122,14 @@ export default function CustomerShop({ customer, onLogout }: CustomerShopProps) 
 
       if (itemsError) throw itemsError;
 
-      alert('Order placed successfully!');
-      setCart([]);
+      // Fetch the complete order with items
+      const orderWithItems: OrderWithItems = {
+        ...orderData,
+        order_items: orderItems,
+      };
+
+      setCurrentOrder(orderWithItems);
+      setShowPayment(true);
       setShowCart(false);
     } catch (error) {
       console.error('Checkout error:', error);
@@ -120,6 +137,52 @@ export default function CustomerShop({ customer, onLogout }: CustomerShopProps) 
     } finally {
       setOrdering(false);
     }
+  };
+
+  // Step 2: Handle payment completion and update order with payment details
+  const handlePaymentComplete = async (
+    paymentMethod: string,
+    paymentId: string,
+    paymentStatus: string
+  ) => {
+    if (!currentOrder) return;
+
+    try {
+      // Update order with payment information
+      const { data: updatedOrder, error: updateError } = await supabase
+        .from('orders')
+        .update({
+          payment_method: paymentMethod,
+          payment_status: paymentStatus,
+          payment_id: paymentId,
+        })
+        .eq('id', currentOrder.id)
+        .select()
+        .single();
+
+      if (updateError) throw updateError;
+
+      // Update currentOrder state with new payment details
+      setCurrentOrder({
+        ...currentOrder,
+        payment_method: updatedOrder.payment_method,
+        payment_status: updatedOrder.payment_status,
+        payment_id: updatedOrder.payment_id,
+      });
+
+      setShowPayment(false);
+      setShowReceipt(true);
+    } catch (error) {
+      console.error('Payment update error:', error);
+      alert('Failed to process payment. Please try again.');
+    }
+  };
+
+  // Step 3: Return home from receipt
+  const handleReceiptBack = () => {
+    setShowReceipt(false);
+    setCurrentOrder(null);
+    setCart([]);
   };
 
   const filteredProducts =
@@ -133,6 +196,21 @@ export default function CustomerShop({ customer, onLogout }: CustomerShopProps) 
         <div className="text-xl text-gray-600">Loading products...</div>
       </div>
     );
+  }
+
+  // Show payment page if checkout completed
+  if (showPayment && currentOrder) {
+    return (
+      <PaymentPage
+        totalAmount={currentOrder.total_price}
+        onPaymentComplete={handlePaymentComplete}
+      />
+    );
+  }
+
+  // Show receipt page after payment
+  if (showReceipt && currentOrder) {
+    return <ReceiptPage order={currentOrder} onBackHome={handleReceiptBack} />;
   }
 
   return (
